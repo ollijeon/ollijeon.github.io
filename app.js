@@ -179,22 +179,30 @@ function render() {
   else { sum.textContent = audioMissed ? '✅ 화면은 올려도 됩니다 · 소리는 못 봄' : '✅ 올려도 됩니다'; sum.className = 'good'; }
   if (r.probs.length && audioMissed) sum.textContent += ' · 소리는 못 봄';
   $('drop').classList.add('small-mode');
-  $('passed').replaceChildren(...r.passed.map(t => Object.assign(document.createElement('li'), { textContent: '✓ ' + t })),
-    ...r.unseen.map(t => Object.assign(document.createElement('li'), { className: 'miss', textContent: t })));
+  // 통과 항목은 접어 둔다. 못 본 것은 중요해서 밖에 그대로 보인다.
+  $('passed').replaceChildren(...r.passed.map(t => Object.assign(document.createElement('li'), { textContent: '✓ ' + t })));
+  $('passedBox').hidden = !r.passed.length; $('passedSum').textContent = '통과한 것 ' + r.passed.length + '개';
+  $('unseen').replaceChildren(...r.unseen.map(t => Object.assign(document.createElement('li'), { className: 'miss', textContent: t })));
   // 사람 말 요약 (숫자는 "자세한 숫자"에 접어 둠)
   const q = Math.min(info.width, info.height);
-  const loud = !info.hasAudio ? null : audioMissed ? '소리 못 봄' : '소리 크기 ' + loudWord(as && as.lufs);
-  $('info').textContent = [info.name, (r.kind === '쇼츠' ? '세로(쇼츠)' : '가로 영상'), mmss(info.duration), '화질 ' + q + 'p', loud].filter(Boolean).join(' · ');
+  const loud = !info.hasAudio ? null : audioMissed ? '소리 못 봄' : '소리 크기 ' + loudWord(as && as.lufs).replace(' (이대로 올려도 괜찮음)', '');
+  $('info').textContent = [info.name, r.kind === '쇼츠' ? '쇼츠' : '', mmss(info.duration), '화질 ' + q + 'p', loud].filter(Boolean).join(' · ');
   $('numsText').textContent = info.width + 'x' + info.height + ' · ' + (info.size / 1e6).toFixed(0) + 'MB'
     + (as && as.lufs != null ? ' · 소리 크기 ' + as.lufs.toFixed(1) + ' LUFS = "' + loudWord(as.lufs) + '". (구간: -30 아래 아주 작음 / -30~-23 작음 / -23~-16 조금 작은 편 / -16~-9 좋음 / -9 위 매우 큼)'
       + (as.lufs < -16 ? ' 보통 유튜브 영상(약 ' + RULES.YT_LUFS + ')보다 ' + Math.round(RULES.YT_LUFS - as.lufs) + ' 작습니다.' + (as.lufs < RULES.QUIET_LUFS ? ' 할 일은 위 카드에 적힌 것만 하시면 됩니다.' : ' 이 정도면 그대로 올려도 괜찮습니다.') : '') : '') + ' · 검사 ' + Math.round(timing.total) + '초';
   const tips = makeTips(info, vs, as, r.probs.concat(r.ignored));
   $('result').classList.toggle('has-times', r.probs.concat(tips).some(p => p.s !== undefined));
   $('result').classList.toggle('tall', info.height > info.width);   // 세로 영상은 폰 화면 위에 붙이지 않는다 (카드를 덮으니까)
-  $('track').hidden = true; $('spanText').textContent = ''; stopAt = null;
+  $('track').hidden = true; stopAt = null;
   // 플레이어가 검은 네모로 보이지 않게 첫 장면(0.5초)을 미리 띄운다
   const v = $('video'); if (v.currentTime === 0) { const show = () => { v.currentTime = Math.min(0.5, info.duration / 2); }; v.readyState >= 1 ? show() : v.addEventListener('loadedmetadata', show, { once: true }); }
 
+  // 설명 줄은 누른 카드에만 보인다 (화면이 산만하지 않게)
+  const fold = li => {
+    li.className = 'fold'; li.tabIndex = 0;
+    li.onclick = e => { if (e.target.tagName !== 'BUTTON') li.classList.toggle('open'); };
+    li.onkeydown = e => { if (e.key === 'Enter' && e.target === li) li.classList.toggle('open'); };
+  };
   const timeButton = (p, li) => {
     if (p.s === undefined) return;
     const b = document.createElement('button');
@@ -212,7 +220,7 @@ function render() {
     li.append(tx);
     const g = document.createElement('button');
     g.className = 'ghost'; g.type = 'button';
-    g.textContent = ignoredList ? '되돌리기' : '의도한 거면 무시';
+    g.textContent = ignoredList ? '되돌리기' : '무시';
     g.onclick = () => {
       let list = loadOk(info);
       const key = p.id || p.type + '@' + p.s;
@@ -224,11 +232,12 @@ function render() {
     if (!ignoredList && p.canMute) {   // 장르 탓에 계속 뜨는 경보는 종류째 끌 수 있게
       const m = document.createElement('button');
       m.className = 'ghost'; m.type = 'button';
-      m.textContent = '원래 화면이 멈춰 있는 영상(강의·음악)은 앞으로 ' + TYPE_WORD[p.type] + ' 경보 안 보기';
+      m.textContent = '앞으로 ' + TYPE_WORD[p.type] + ' 안 보기';
       m.title = '화면이 절반 넘게 멈춰 있는 영상에서만 숨깁니다. 평소 움직이는 영상의 멈춤은 계속 알려 드립니다. 무시한 것에서 다시 켤 수 있습니다.';
       m.onclick = () => { saveMute([...new Set(loadMute().concat([p.type]))]); render(); };
       li.append(m);
     }
+    if (!ignoredList && p.fix) fold(li);
     return li;
   };
   // 종류째 꺼 둔 경보: 무시한 것 안에 한 줄로 보이고 "다시 켜기"로 되돌린다
@@ -252,13 +261,14 @@ function render() {
     tx.className = 'text'; tx.textContent = p.text;
     const h = document.createElement('span'); h.className = 'hint'; h.textContent = '→ ' + p.fix; tx.append(h);
     li.append(tx);
+    fold(li);
     return li;
   };
   $('tips').hidden = !tips.length;
-  $('tipList').replaceChildren(...tips.slice(0, 5).map(tipItem));
-  $('tipMore').hidden = tips.length <= 5; $('tipMore').open = false;
-  $('tipMoreSum').textContent = '팁 ' + (tips.length - 5) + '개 더 보기';
-  $('tipMoreList').replaceChildren(...tips.slice(5).map(tipItem));
+  $('tipList').replaceChildren(...tips.slice(0, 3).map(tipItem));
+  $('tipMore').hidden = tips.length <= 3; $('tipMore').open = false;
+  $('tipMoreSum').textContent = '팁 ' + (tips.length - 3) + '개 더 보기';
+  $('tipMoreList').replaceChildren(...tips.slice(3).map(tipItem));
   const nIgn = r.ignored.length + r.muted.reduce((a, m) => a + m.n, 0);
   $('ign').hidden = !nIgn;
   $('ignSum').textContent = '무시한 것 ' + nIgn + '개 (눌러서 보기·되돌리기)';
@@ -274,7 +284,6 @@ function showSpan(p, dur) {
   const e = p.e ?? p.s, band = $('span');
   band.style.left = (p.s / dur * 100) + '%';
   band.style.width = Math.max(0.6, (e - p.s) / dur * 100) + '%';
-  $('spanText').textContent = mmss(p.s) + '~' + mmss(e) + ' 구간 (빨간 띠). 끝나면 자동으로 멈춥니다.';
   $('track').hidden = false;
 }
 $('video').addEventListener('timeupdate', () => { const v = $('video'); if (stopAt !== null && v.currentTime >= stopAt) { v.pause(); stopAt = null; } });
@@ -283,6 +292,7 @@ $('video').addEventListener('timeupdate', () => { const v = $('video'); if (stop
 function day(t) { const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate(); }
 function renderCompare(rec) {
   const c = History.compare(rec);
+  $('cmp').hidden = c.first && !(last && last.again);
   const again = last && last.again;
   // 고친 뒤에 옛 파일을 다시 넣음: 나중에 내보낸 같은 영상이 있으면 맨 먼저 알린다 (옛 파일을 잘못 올리거나 보내지 않게)
   const newer = again && History.load().filter(x => x.id !== rec.id && History.chain(x) === History.chain(rec) && x.first > rec.first).pop();
@@ -313,7 +323,7 @@ function renderCompare(rec) {
       textContent: day(x.first) + ' · ' + x.name + ' · ' + History.rowText(x) + (g.length > 1 ? ' · 내보내기 ' + g.length + '번 (고칠 곳 ' + g.map(y => y.n).join('→') + ')' : '') });
   }));
 }
-$('histOpen').addEventListener('click', () => { $('hist').open = true; $('hist').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+
 $('histClear').addEventListener('click', () => {
   if (!confirm('이 기기에 쌓인 검사 기록을 모두 지울까요? (영상 파일은 그대로입니다)')) return;
   History.clear(); if (last) render();
@@ -322,6 +332,7 @@ $('histClear').addEventListener('click', () => {
 function showError(msg) {
   $('progress').hidden = true; $('result').hidden = false; $('result').classList.add('error'); $('drop').hidden = false;   // 지난 결과(영상·비교 칸)는 숨김
   $('summary').textContent = msg; $('summary').className = 'bad';
+  $('unseen').replaceChildren(); $('passedBox').hidden = true;
   $('tips').hidden = true;
   $('info').textContent = ''; $('list').replaceChildren(); $('passed').replaceChildren(); $('ign').hidden = true; $('notes').textContent = '';
 }

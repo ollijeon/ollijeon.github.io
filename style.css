@@ -132,6 +132,14 @@ summary { cursor: pointer; color: var(--mute); padding: 4px 0; }
 .tips h3 { font-size: 1rem; margin: 16px 0 0; }
 .tips .cmpnote { margin: 2px 0 8px; }
 .tips .list li { border-left-color: var(--accent); }
+.tips h3 { margin-bottom: 8px; }
+.list li.fold { cursor: pointer; }
+.list li.fold .text { flex-basis: 8em; }
+.list li.fold::after { content: "⌄"; color: var(--mute); }
+.list li.fold .hint, .list li.fold .ghost + .ghost { display: none; }
+.list li.fold.on .hint, .list li.fold.open .hint { display: block; }
+.list li.fold.on .ghost, .list li.fold.open .ghost { display: inline-block; }
+.list li.fold .ghost + .ghost { order: 1; flex-basis: 100%; text-align: left; border: 0; padding: 0; }
 .tips .list .time { background: var(--bg); color: var(--accent); border-color: var(--line); }
 
 /* 지난 영상과 비교 */
