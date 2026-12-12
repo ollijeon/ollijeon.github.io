@@ -128,15 +128,21 @@ class AudioScan {
   }
 }
 
-// 판정. ok = 사용자가 "의도"라고 한 시각(±1초)이나 고장 이름 목록. mute = "앞으로 안 보기"로 끈 고장 종류 (모든 영상에 적용).
+// 시각이 있는 고장의 "의도" 기록은 "종류@시각". 종류와 시각(±1초)이 다 맞아야 숨긴다 (검은 화면을 무시해도 같은 시각의 소리 없음은 남게).
+function okHit(key, p) {
+  const [type, at] = String(key).split('@');
+  return at !== undefined && type === p.type && p.s - 1 <= +at && +at <= (p.e ?? p.s) + 1;
+}
+
+// 판정. ok = 사용자가 "의도"라고 한 "종류@시각"이나 고장 이름 목록. mute = "앞으로 안 보기"로 끈 고장 종류 (모든 영상에 적용).
 // audioMissed = 소리가 있는데 검사를 못 함 (그때는 소리 칸을 "못 봄"으로 밝힌다).
 function judge(info, vs, as, ok, mute = [], audioMissed = '') {
   const { duration: dur, width: w, height: h, hasAudio } = info;
-  const okd = (s, e) => ok.some(t => s - 1 <= t && t <= e + 1);
+  const okd = p => ok.some(k => okHit(k, p));
   const endZone = Math.min(RULES.END_BLACK_ZONE, Math.max(RULES.TAIL_OK, dur * 0.02));
   const probs = [], ignored = [], muted = [];
   // 시각이 있는 고장은 그 시각으로, 시각 없는 고장(소리 크기·비율 등)은 id로 "무시" 여부를 본다.
-  const add = (p) => { p.type = p.type || p.id; (p.id ? ok.includes(p.id) : okd(p.s, p.e)) ? ignored.push(p) : probs.push(p); };
+  const add = (p) => { p.type = p.type || p.id; (p.id ? ok.includes(p.id) : okd(p)) ? ignored.push(p) : probs.push(p); };
   const vertical = h > w;
 
   // fix = 캡컷에서 어디를 보면 되는지 한 줄 (사용자가 다음에 할 일).
@@ -156,12 +162,12 @@ function judge(info, vs, as, ok, mute = [], audioMissed = '') {
     if (mute.includes('freeze') && still) { if (fr.length) muted.push({ type: 'freeze', n: fr.length, times: fr.slice(0, 6).map(([s]) => mmss(s)).join(', ') + (fr.length > 6 ? ' …' : '') }); }
     else if (fr.length > RULES.MAXSHOW) {
       const total = fr.reduce((a, [s, e]) => a + e - s, 0);
-      add({ type: 'freeze', id: 'freezes', sev: 5, s: fr[0][0], e: fr[0][1],
+      add({ type: 'freeze', id: 'freezes', canMute: still, sev: 5, s: fr[0][0], e: fr[0][1],
         text: `화면이 멈춘 곳 ${fr.length}군데 (멈춘 시간을 합치면 ${howLong(total)}): ${fr.slice(0, 6).map(([s]) => mmss(s)).join(', ')}${fr.length > 6 ? ' …' : ''}`,
         fix: '강의·PPT·고정 카메라·음악 영상처럼 원래 화면이 멈춰 있는 영상이면 정상입니다. 아니면 첫 시각부터 그 구간 클립을 보세요.' });
     } else for (const [s, e] of fr) {
       const soft = talky(s, e);
-      add({ type: 'freeze', sev: soft ? 5 : 3, s, e, text: `${mmss(s)}~${mmss(e)} 화면이 ${howLong(e - s)} 동안 멈춤${soft ? ' (소리는 계속 나옴)' : ''}`,
+      add({ type: 'freeze', canMute: still, sev: soft ? 5 : 3, s, e, text: `${mmss(s)}~${mmss(e)} 화면이 ${howLong(e - s)} 동안 멈춤${soft ? ' (소리는 계속 나옴)' : ''}`,
         fix: soft ? '설명·음악이 나오는 정지 화면이면 정상입니다. 게임·사람이 움직여야 하는 장면이면 녹화가 끊긴 곳일 수 있으니 그 구간 클립을 보세요.'
           : '소리와 화면이 같이 멈췄습니다. 녹화가 끊겼거나 정지 화면(프리즈)을 넣은 곳일 수 있으니 그 구간 클립을 보세요.' });
     }

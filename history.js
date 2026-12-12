@@ -18,8 +18,8 @@ const History = (() => {
   const nameOf = id => id.split(':').slice(0, -2).join(':');
   const extOf = id => (nameOf(id).match(/\.[^.]+$/) || [''])[0].toLowerCase();
   // 이름 줄기: 확장자·"(1)"·띄어쓰기·기호를 뺀 것. 다시 내보낸 파일은 보통 앞부분이 같다 ("3화" → "3화-고침", "0612" → "0612(1)")
-  const stem = id => nameOf(id).replace(/\.[^.]+$/, '').replace(/\(\d+\)/g, '').toLowerCase().replace(/[^0-9a-z가-힣]/g, '');
-  const sameName = (a, b) => { const x = stem(a), y = stem(b), [s, l] = x.length <= y.length ? [x, y] : [y, x]; return s.length >= 1 && l.startsWith(s); };
+  const stem = id => nameOf(id).replace(/\.[^.]+$/, '').replace(/\(\d+\)/g, '').toLowerCase().replace(/[^0-9a-z가-힣]+/g, ' ').trim().replace(/(\d) (?=\d)/g, '$1-').replace(/ /g, '');   // 숫자 사이 기호는 남긴다 ("0612-2"는 0612를 다시 낸 것)
+  const sameName = (a, b) => { const x = stem(a), y = stem(b), [s, l] = x.length <= y.length ? [x, y] : [y, x]; return s.length >= 1 && l.startsWith(s) && !(/\d$/.test(s) && /^\d/.test(l.slice(s.length))); };   // "1"과 "10"처럼 번호가 이어지면 다른 영상
   function findRoot(list, id, kind, dur) {
     const old = list.find(x => x.id === id);
     if (old) return old.root;

@@ -7,7 +7,7 @@ const $ = id => document.getElementById(id);
 let runId = 0, cancelled = false, last = null, notesExtra = '';
 
 // 무시는 똑같은 파일(이름 + 바이트 크기 + 길이)에만 기억한다. 다음 주에 같은 이름으로 내보낸 다른 영상에는 안 따라간다.
-function okKey(info) { return 'gumsu-ok2:' + info.name + ':' + info.size + ':' + Math.round(info.duration * 10); }
+function okKey(info) { return 'gumsu-ok3:' + info.name + ':' + info.size + ':' + Math.round(info.duration * 10); }
 function loadOk(info) { try { return JSON.parse(localStorage.getItem(okKey(info)) || '[]'); } catch { return []; } }
 function saveOk(info, ok) { try { localStorage.setItem(okKey(info), JSON.stringify(ok)); } catch { /* 저장 못 해도 검사는 됨 */ } }
 // "앞으로 이 종류 안 보기": 고장 종류 단위로 모든 영상에 적용 (지금은 화면 멈춤만. 강의·PPT·lofi처럼 원래 멈춰 있는 장르용)
@@ -43,13 +43,13 @@ function makeSampler(w, h, vs) {
 }
 
 // 느린 대신 방식: 숨은 영상 플레이어를 0.5초씩 넘기며 본다.
-async function seekScan(url, dur, w, h, vs, onProgress) {
+async function seekScan(url, dur, w, h, vs, onProgress, stopped) {
   const v = document.createElement('video');
   v.muted = true; v.preload = 'auto'; v.src = url;
   await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = () => no(new Error('영상을 못 엽니다')); });
   const step = 0.5, sample = makeSampler(w, h, vs);
   for (let t = 0; t < dur; t += step) {
-    if (cancelled) throw new Error('취소함');
+    if (stopped()) throw new Error('취소함');
     v.currentTime = t;
     await new Promise(r => v.addEventListener('seeked', r, { once: true }));
     sample(v.currentTime, v);
@@ -98,7 +98,8 @@ async function check(file) {
   // 길이·크기: mp4 구조에서 읽고, 못 읽으면 플레이어에게 묻는다.
   if (!meta || !meta.video) {
     await new Promise(r => { if (video.readyState >= 1) r(); else video.addEventListener('loadedmetadata', r, { once: true }); video.addEventListener('error', r, { once: true }); setTimeout(r, 10000); });
-    if (!video.videoWidth) { showError(metaErr || '이 브라우저에서 열 수 없는 영상입니다. 편집 프로그램에서 mp4(H.264)로 내보내서 넣어 주세요.'); return; }
+    if (my !== runId) return;
+    if (!video.videoWidth) { showError((/\.(mp4|mov|m4v)$/i.test(file.name) && metaErr) || '이 브라우저에서 열 수 없는 영상입니다. 편집 프로그램에서 mp4(H.264)로 내보내서 넣어 주세요.'); return; }
   }
   const info = {
     name: file.name, size: file.size,
@@ -146,7 +147,7 @@ async function check(file) {
   if (!fast) {
     notes.push('이 파일 형식은 0.5초 간격으로 훑어봤습니다 (0.5초보다 짧은 검은 화면은 놓칠 수 있음). 결과는 믿으셔도 되고, 더 꼼꼼히 보려면 mp4로 내보내서 다시 넣어 주세요');
     try {
-      await seekScan(url, info.duration, info.width, info.height, vs, f => setProgress(0.15 + f * 0.85, '화면 보는 중(느린 방식)'));
+      await seekScan(url, info.duration, info.width, info.height, vs, f => setProgress(0.15 + f * 0.85, '화면 보는 중(느린 방식)'), () => !live());
     } catch (e) { if (!live()) return; showError('화면 검사 실패: ' + e.message); return; }
   }
   if (!live()) return;
@@ -164,7 +165,7 @@ function render() {
   const { info, vs, as, notes, timing, audioMissed } = last;
   // 다시 내보낸 영상이면 앞선 내보내기에서 "의도"라고 한 시각을 한 번 이어받는다 (이후엔 이 파일 것으로 되돌리기 가능)
   if (localStorage.getItem(okKey(info)) === null) {
-    const inh = [...new Set(History.chainIds(info, info.height > info.width ? '쇼츠' : '롱폼').flatMap(id => { try { return JSON.parse(localStorage.getItem('gumsu-ok2:' + id) || '[]'); } catch { return []; } }))];
+    const inh = [...new Set(History.chainIds(info, info.height > info.width ? '쇼츠' : '롱폼').flatMap(id => { try { return JSON.parse(localStorage.getItem('gumsu-ok3:' + id) || '[]'); } catch { return []; } }))];
     if (inh.length) { saveOk(info, inh); notesExtra = '앞선 내보내기에서 "의도"라고 하신 ' + inh.length + '개를 이어받았습니다 (무시한 것에서 되돌릴 수 있음)'; }
   }
   const ok = loadOk(info);
@@ -211,13 +212,13 @@ function render() {
     g.textContent = ignoredList ? '되돌리기' : '의도한 거면 무시';
     g.onclick = () => {
       let list = loadOk(info);
-      const key = p.id || p.s;
-      list = ignoredList ? list.filter(t => (p.id ? t !== p.id : !(typeof t === 'number' && p.s - 1 <= t && t <= (p.e ?? p.s) + 1))) : list.concat([key]);
+      const key = p.id || p.type + '@' + p.s;
+      list = ignoredList ? list.filter(t => (p.id ? t !== p.id : !okHit(t, p))) : list.concat([key]);
       saveOk(info, list);
       render();
     };
     li.append(g);
-    if (!ignoredList && TYPE_WORD[p.type]) {   // 장르 탓에 계속 뜨는 경보는 종류째 끌 수 있게
+    if (!ignoredList && p.canMute) {   // 장르 탓에 계속 뜨는 경보는 종류째 끌 수 있게
       const m = document.createElement('button');
       m.className = 'ghost'; m.type = 'button';
       m.textContent = '원래 화면이 멈춰 있는 영상(강의·음악)은 앞으로 ' + TYPE_WORD[p.type] + ' 경보 안 보기';
