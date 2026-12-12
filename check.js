@@ -1,6 +1,7 @@
 // 이 파일이 하는 일: 풀린 화면·소리를 받아서 "올리고 나면 못 고치는 고장"을 찾는 검사 규칙 모음이다.
 // 기준 숫자는 실제 게임 유튜브 영상(13분 롱폼)으로 맞췄다. 숫자를 바꾸려면 아래 RULES만 고치면 된다.
-// 잡는 것: 검은 화면, 소리 없음, 화면 멈춤, 전체 소리 작음, 화면 비율, 쇼츠 길이. 취향(자막·컷·BGM)과 점수는 없다.
+// 잡는 것: 검은 화면, 소리 없음, 화면 멈춤, 전체 소리 작음, 화면 비율, 쇼츠 길이. 점수는 없다.
+// 고장은 아니지만 손보면 좋을 작은 곳(편집 팁)은 tips.js가 여기서 잰 값으로 고른다.
 'use strict';
 
 const RULES = {
@@ -10,6 +11,7 @@ const RULES = {
   BLACK_RATIO: 0.98,      // 화면의 98% 이상이 검은 점이면 검은 화면
   FREEZE_MIN: 3.0,        // 화면이 3초 넘게 그대로면 멈춤
   FREEZE_DIFF: 0.255,     // 직전 화면과 평균 차이가 이보다 작으면 같은 화면 (-60dB)
+  SLOW_DIFF: 1.2,         // 편집 팁용: 직전 화면과 평균 차이가 이보다 작으면 거의 안 바뀐 화면
   SILENCE_MIN: 2.0,       // 2초 넘게 소리 없음
   SILENCE_AMP: Math.pow(10, -50 / 20),   // -50dB 아래 = 소리 없음
   QUIET_LUFS: -23,        // 전체 소리가 -23 LUFS보다 작으면 "작음"
@@ -40,7 +42,7 @@ function mmss(t) {
 
 // 화면 검사기: 0.2초마다 작은 그림(160px)의 밝기만 보고 검은 화면·멈춤 구간을 모은다.
 class VideoScan {
-  constructor() { this.black = []; this.freeze = []; this.bStart = null; this.fStart = null; this.prev = null; this.prevT = 0; this.samples = 0; }
+  constructor() { this.black = []; this.freeze = []; this.slow = []; this.lStart = null; this.bStart = null; this.fStart = null; this.prev = null; this.prevT = 0; this.samples = 0; }
   feed(t, rgba) {
     const n = rgba.length / 4, luma = new Uint8Array(n);
     let dark = 0;
@@ -56,13 +58,21 @@ class VideoScan {
       let d = 0;
       for (let i = 0; i < n; i++) d += Math.abs(luma[i] - this.prev[i]);
       const same = d / n < RULES.FREEZE_DIFF;
+      const calm = d / n < RULES.SLOW_DIFF;   // 편집 팁용: 화면이 거의 안 바뀜
+      if (calm && this.lStart === null) this.lStart = this.prevT;
+      if (!calm && this.lStart !== null) { this.slow.push([this.lStart, t]); this.lStart = null; }
       if (same && this.fStart === null) this.fStart = this.prevT;
-      if (!same && this.fStart !== null) { if (t - this.fStart >= RULES.FREEZE_MIN) this.freeze.push([this.fStart, t]); this.fStart = null; }
+      if (!same && this.fStart !== null) {
+        const len = t - this.fStart;
+        if (len >= RULES.FREEZE_MIN) this.freeze.push([this.fStart, t]);
+        this.fStart = null;
+      }
     }
     this.prev = luma; this.prevT = t; this.samples++;
   }
   finish(dur) {
     if (this.bStart !== null) this.black.push([this.bStart, dur]);
+    if (this.lStart !== null) this.slow.push([this.lStart, dur]);
     if (this.fStart !== null && dur - this.fStart >= RULES.FREEZE_MIN) this.freeze.push([this.fStart, null]);
     this.black = this.black.filter(([s, e]) => e - s >= RULES.BLACK_MIN - 1e-6);
   }
@@ -70,7 +80,7 @@ class VideoScan {
 
 // 소리 검사기: 10ms마다 가장 큰 소리를 봐서 무음 구간을, BS.1770(K-가중) 방식으로 전체 소리 크기(LUFS)를 잰다.
 class AudioScan {
-  constructor() { this.silence = []; this.sStart = null; this.pos = 0; this.rate = 0; this.win = 0; this.winPeak = 0; this.winLen = 0; this.segE = []; this.segAcc = 0; this.segLen = 0; this.filters = null; }
+  constructor() { this.silence = []; this.gaps = []; this.clips = []; this.clipAt = []; this.sStart = null; this.pos = 0; this.rate = 0; this.win = 0; this.winPeak = 0; this.winLen = 0; this.segE = []; this.segAcc = 0; this.segLen = 0; this.filters = null; }
   setup(rate, nch) {
     this.rate = rate; this.win = Math.round(rate * 0.01); this.seg = Math.round(rate * 0.1);
     const bq = (b0, b1, b2, a0, a1, a2) => ({ b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 });
@@ -106,7 +116,8 @@ class AudioScan {
       if (++this.winLen === this.win) {
         const t = this.pos / this.rate, silent = this.winPeak < thr;
         if (silent && this.sStart === null) this.sStart = t - (this.win - 1) / this.rate;
-        if (!silent && this.sStart !== null) { if (t - this.win / this.rate - this.sStart >= RULES.SILENCE_MIN) this.silence.push([this.sStart, t - this.win / this.rate]); this.sStart = null; }
+        if (!silent && this.sStart !== null) { const end = t - this.win / this.rate; if (end - this.sStart >= RULES.SILENCE_MIN) this.silence.push([this.sStart, end]); else if (end - this.sStart >= 1) this.gaps.push([this.sStart, end]); this.sStart = null; }
+        if (this.winPeak >= 0.999) this.clipAt.push(t);
         this.winLen = 0; this.winPeak = 0;
       }
       if (++this.segLen === this.seg) { this.segE.push(this.segAcc / this.seg); this.segAcc = 0; this.segLen = 0; }
@@ -115,6 +126,12 @@ class AudioScan {
   }
   finish(dur) {
     const end = this.pos / this.rate;
+    // 최대치에 닿은 10ms가 1초 안에 10번 넘게 몰린 곳만 "찌그러질 수 있음"
+    for (let i = 0; i < this.clipAt.length;) {
+      let j = i + 1; while (j < this.clipAt.length && this.clipAt[j] - this.clipAt[j - 1] < 1) j++;
+      if (j - i >= 10) this.clips.push([this.clipAt[i], this.clipAt[j - 1]]);
+      i = j;
+    }
     if (this.sStart !== null && end - this.sStart >= RULES.SILENCE_MIN) this.silence.push([this.sStart, null]);
     // 400ms 블록(100ms씩 이동) → -70 절대 문턱 → 평균보다 10 낮은 상대 문턱 → 통합 소리 크기
     const blocks = [];

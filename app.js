@@ -141,7 +141,7 @@ async function check(file) {
     } catch (e) {
       if (!live()) return;
       notes.push('빠른 방식 실패(' + e.message + '), 느린 방식으로 다시 봤습니다');
-      fast = false; vs.black = []; vs.freeze = []; vs.prev = null; vs.bStart = vs.fStart = null;
+      fast = false; vs.black = []; vs.freeze = []; vs.slow = []; vs.lStart = null; vs.prev = null; vs.bStart = vs.fStart = null;
     }
   }
   if (!fast) {
@@ -188,21 +188,24 @@ function render() {
   $('numsText').textContent = info.width + 'x' + info.height + ' · ' + (info.size / 1e6).toFixed(0) + 'MB'
     + (as && as.lufs != null ? ' · 소리 크기 ' + as.lufs.toFixed(1) + ' LUFS = "' + loudWord(as.lufs) + '". (구간: -30 아래 아주 작음 / -30~-23 작음 / -23~-16 조금 작은 편 / -16~-9 좋음 / -9 위 매우 큼)'
       + (as.lufs < -16 ? ' 보통 유튜브 영상(약 ' + RULES.YT_LUFS + ')보다 ' + Math.round(RULES.YT_LUFS - as.lufs) + ' 작습니다.' + (as.lufs < RULES.QUIET_LUFS ? ' 할 일은 위 카드에 적힌 것만 하시면 됩니다.' : ' 이 정도면 그대로 올려도 괜찮습니다.') : '') : '') + ' · 검사 ' + Math.round(timing.total) + '초';
-  $('result').classList.toggle('has-times', r.probs.some(p => p.s !== undefined));
+  const tips = makeTips(info, vs, as, r.probs.concat(r.ignored));
+  $('result').classList.toggle('has-times', r.probs.concat(tips).some(p => p.s !== undefined));
   $('result').classList.toggle('tall', info.height > info.width);   // 세로 영상은 폰 화면 위에 붙이지 않는다 (카드를 덮으니까)
   $('track').hidden = true; $('spanText').textContent = ''; stopAt = null;
   // 플레이어가 검은 네모로 보이지 않게 첫 장면(0.5초)을 미리 띄운다
   const v = $('video'); if (v.currentTime === 0) { const show = () => { v.currentTime = Math.min(0.5, info.duration / 2); }; v.readyState >= 1 ? show() : v.addEventListener('loadedmetadata', show, { once: true }); }
 
+  const timeButton = (p, li) => {
+    if (p.s === undefined) return;
+    const b = document.createElement('button');
+    b.className = 'time'; b.type = 'button'; b.textContent = mmss(p.s);
+    b.title = '이 시각으로 이동';
+    b.onclick = () => { const v = $('video'); v.currentTime = Math.max(0, p.s - 1); stopAt = (p.e ?? p.s) + 1; showSpan(p, info.duration); v.play().catch(() => {}); document.querySelectorAll('.list li.on').forEach(x => x.classList.remove('on')); li.classList.add('on'); if (v.getBoundingClientRect().top < 0 || v.getBoundingClientRect().bottom > innerHeight) v.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
+    li.append(b);
+  };
   const item = (p, ignoredList) => {
     const li = document.createElement('li');
-    if (p.s !== undefined) {
-      const b = document.createElement('button');
-      b.className = 'time'; b.type = 'button'; b.textContent = mmss(p.s);
-      b.title = '이 시각으로 이동';
-      b.onclick = () => { const v = $('video'); v.currentTime = Math.max(0, p.s - 1); stopAt = (p.e ?? p.s) + 1; showSpan(p, info.duration); v.play().catch(() => {}); document.querySelectorAll('.list li.on').forEach(x => x.classList.remove('on')); li.classList.add('on'); if (v.getBoundingClientRect().top < 0 || v.getBoundingClientRect().bottom > innerHeight) v.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); };
-      li.append(b);
-    }
+    timeButton(p, li);
     const tx = document.createElement('span');
     tx.className = 'text'; tx.textContent = p.text;
     if (p.fix && !ignoredList) { const h = document.createElement('span'); h.className = 'hint'; h.textContent = '→ ' + p.fix; tx.append(h); }
@@ -241,6 +244,21 @@ function render() {
   };
 
   $('list').replaceChildren(...r.probs.map(p => item(p, false)));
+  // 편집 팁: 처음 5개만 보이고 나머지는 접어 둔다
+  const tipItem = p => {
+    const li = document.createElement('li');
+    timeButton(p, li);
+    const tx = document.createElement('span');
+    tx.className = 'text'; tx.textContent = p.text;
+    const h = document.createElement('span'); h.className = 'hint'; h.textContent = '→ ' + p.fix; tx.append(h);
+    li.append(tx);
+    return li;
+  };
+  $('tips').hidden = !tips.length;
+  $('tipList').replaceChildren(...tips.slice(0, 5).map(tipItem));
+  $('tipMore').hidden = tips.length <= 5; $('tipMore').open = false;
+  $('tipMoreSum').textContent = '팁 ' + (tips.length - 5) + '개 더 보기';
+  $('tipMoreList').replaceChildren(...tips.slice(5).map(tipItem));
   const nIgn = r.ignored.length + r.muted.reduce((a, m) => a + m.n, 0);
   $('ign').hidden = !nIgn;
   $('ignSum').textContent = '무시한 것 ' + nIgn + '개 (눌러서 보기·되돌리기)';
@@ -304,6 +322,7 @@ $('histClear').addEventListener('click', () => {
 function showError(msg) {
   $('progress').hidden = true; $('result').hidden = false; $('result').classList.add('error'); $('drop').hidden = false;   // 지난 결과(영상·비교 칸)는 숨김
   $('summary').textContent = msg; $('summary').className = 'bad';
+  $('tips').hidden = true;
   $('info').textContent = ''; $('list').replaceChildren(); $('passed').replaceChildren(); $('ign').hidden = true; $('notes').textContent = '';
 }
 

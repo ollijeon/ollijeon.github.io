@@ -78,6 +78,8 @@
         <div class="col">
           <ol id="list" class="list"></ol>
           <ul id="passed" class="passed"></ul>
+        <div id="tips" class="tips" hidden><h3>✂️ 편집 팁</h3><p class="cmpnote">올려도 되는 작은 것들입니다. 일부러 그런 거면 넘기세요.</p><ol id="tipList" class="list"></ol>
+          <details id="tipMore"><summary id="tipMoreSum"></summary><ol id="tipMoreList" class="list"></ol></details></div>
         <div id="cmp" class="cmp"><h3 id="cmpHead"></h3><ul id="cmpList"></ul><p id="cmpNote" class="cmpnote"></p><button id="histOpen" type="button" class="linkbtn">내 검사 기록 보기</button></div>
           <details id="ign" hidden><summary id="ignSum"></summary><ol id="ignList" class="list"></ol></details>
           <details id="nums" class="nums"><summary>자세한 숫자</summary><p id="numsText"></p></details>
@@ -91,13 +93,14 @@
     </section>
 
     <footer>
-      점수는 매기지 않습니다. 자막·컷·BGM 같은 취향과 저작권은 보지 않습니다.<br>
+      점수는 매기지 않습니다. 편집 팁은 소리와 화면 변화만 보고 드리는 참고입니다. 자막·BGM 취향과 저작권은 보지 않습니다.<br>
       "무시"와 검사 기록은 이 기기에만 남습니다 (영상은 저장 안 함, 이름과 숫자만). 고쳐서 다시 내보낸 같은 영상은 "무시"를 이어받습니다.
     </footer>
   </main>
   <script src="mp4.js"></script>
   <script src="check.js"></script>
   <script src="history.js"></script>
+  <script src="tips.js"></script>
   <script src="app.js"></script>
   <script src="intro.js"></script>
   <script>setTimeout(function () { if (!window.gumsuReady) document.getElementById('old').hidden = false; }, 1500);</script>
